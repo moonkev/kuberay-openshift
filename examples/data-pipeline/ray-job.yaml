@@ -1,0 +1,93 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: ray-test-pipeline-job
+  labels:
+    app.kubernetes.io/name: ray-test-pipeline
+spec:
+  # The entrypoint runs the multi-module app baked into the image.
+  entrypoint: "python -m app.main"
+
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 120
+
+  rayClusterSpec:
+    rayVersion: "2.54.0"
+    headGroupSpec:
+      serviceType: ClusterIP
+      rayStartParams:
+        dashboard-host: "0.0.0.0"
+        # Limit the object store so startup is fast even on 1-2 CPUs.
+        object-store-memory: "200000000"
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ray-test-pipeline
+            ray.io/node-type: head
+        spec:
+          volumes:
+            # Ray's object store (Plasma) needs shared memory.
+            # Kubernetes defaults /dev/shm to 64 MB, which is far too
+            # small and causes Ray startup to time out.
+            - name: dshm
+              emptyDir:
+                medium: Memory
+                sizeLimit: "2Gi"
+          containers:
+            - name: ray-head
+              # ── Replace IMAGE_REGISTRY with your registry ──
+              image: image-registry.openshift-image-registry.svc:5000/ray/ray-test-app:latest
+              env:
+                - name: PATH
+                  value: "/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              ports:
+                - containerPort: 6379
+                  name: gcs-server
+                - containerPort: 8265
+                  name: dashboard
+                - containerPort: 10001
+                  name: client
+              volumeMounts:
+                - name: dshm
+                  mountPath: /dev/shm
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: "2Gi"
+                limits:
+                  cpu: "2"
+                  memory: "4Gi"
+    workerGroupSpecs:
+      - groupName: default-worker
+        replicas: 2
+        minReplicas: 1
+        maxReplicas: 4
+        rayStartParams: {}
+        template:
+          metadata:
+            labels:
+              app.kubernetes.io/name: ray-test-pipeline
+              ray.io/node-type: worker
+          spec:
+            volumes:
+              - name: dshm
+                emptyDir:
+                  medium: Memory
+                  sizeLimit: "2Gi"
+            containers:
+              - name: ray-worker
+                # ── Same custom image on workers ──
+                image: image-registry.openshift-image-registry.svc:5000/ray/ray-test-app:latest
+                env:
+                  - name: PATH
+                    value: "/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                volumeMounts:
+                  - name: dshm
+                    mountPath: /dev/shm
+                resources:
+                  requests:
+                    cpu: "500m"
+                    memory: "2Gi"
+                  limits:
+                    cpu: "1"
+                    memory: "4Gi"

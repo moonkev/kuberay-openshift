@@ -1,0 +1,90 @@
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: ray-test
+  labels:
+    app.kubernetes.io/name: ray-test
+spec:
+  rayVersion: "2.54.0"
+  headGroupSpec:
+    serviceType: ClusterIP
+    rayStartParams:
+      dashboard-host: "0.0.0.0"
+    template:
+      metadata:
+        labels:
+          app.kubernetes.io/name: ray-test
+          ray.io/node-type: head
+      spec:
+        volumes:
+          - name: ray-logs
+            emptyDir: {}
+          # Ray's object store (Plasma) needs shared memory.
+          # Kubernetes defaults /dev/shm to 64 MB, which is far too
+          # small and causes Ray startup to time out.
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: "2Gi"
+        containers:
+          - name: ray-head
+            image: rayproject/ray:2.54.0
+            env:
+              - name: PATH
+                value: "/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ports:
+              - containerPort: 6379
+                name: gcs-server
+              - containerPort: 8265
+                name: dashboard
+              - containerPort: 10001
+                name: client
+            volumeMounts:
+              - mountPath: /tmp/ray
+                name: ray-logs
+              - name: dshm
+                mountPath: /dev/shm
+            resources:
+              requests:
+                cpu: "500m"
+                memory: "2Gi"
+              limits:
+                cpu: "1"
+                memory: "4Gi"
+  workerGroupSpecs:
+    - groupName: default-worker
+      replicas: 2
+      minReplicas: 1
+      maxReplicas: 4
+      rayStartParams: {}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ray-test
+            ray.io/node-type: worker
+        spec:
+          volumes:
+            - name: ray-logs
+              emptyDir: {}
+            - name: dshm
+              emptyDir:
+                medium: Memory
+                sizeLimit: "2Gi"
+          containers:
+            - name: ray-worker
+              image: rayproject/ray:2.54.0
+              env:
+                - name: PATH
+                  value: "/home/ray/anaconda3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              volumeMounts:
+                - mountPath: /tmp/ray
+                  name: ray-logs
+                - name: dshm
+                  mountPath: /dev/shm
+              resources:
+                requests:
+                  cpu: "500m"
+                  memory: "2Gi"
+                limits:
+                  cpu: "1"
+                  memory: "4Gi"
